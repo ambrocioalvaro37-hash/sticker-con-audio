@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12131a">
+<meta name="description" content="Recortá, editá y compartí clips de hasta 20 segundos con audio desde tu celular.">
+<title>Sticker con audio</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #12131a; color: #f9f7f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { width: min(900px, 100% - 36px); margin: 48px auto; }
+  h1 { font-size: clamp(2rem, 6vw, 4rem); line-height: 1; letter-spacing: -.065em; margin: 0 0 12px; }
+  p { margin: 0; }
+  header p, .hint, #status { color: #c4c2d1; }
+  .workspace { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; margin-top: 30px; }
+  .panel { background: #1d1e29; border: 1px solid #393a49; border-radius: 20px; padding: 22px; min-width: 0; }
+  canvas { width: 100%; display: block; background: #242532; border-radius: 13px; }
+  .preview { position: relative; }
+  #placeholder { position: absolute; inset: 0; display: grid; place-content: center; color: #d4d2df; padding: 14px; text-align: center; pointer-events: none; }
+  [hidden] { display: none !important; }
+  label { display: block; font-weight: 650; margin-bottom: 6px; }
+  .field { margin-bottom: 17px; min-width: 0; }
+  .times { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  input, select { width: 100%; background: #14151e; color: inherit; border: 1px solid #535466; padding: 9px; border-radius: 8px; font: inherit; }
+  input[type=file] { font-size: .87rem; }
+  input[type=range] { padding: 0; accent-color: #cbb7ff; }
+  input::file-selector-button { font: inherit; cursor: pointer; border: 0; border-radius: 5px; background: #303244; color: #fff; padding: 5px 8px; margin-right: 7px; }
+  .hint { font-size: .88rem; margin-top: 7px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  button, a.download { border: 1px solid transparent; border-radius: 9px; padding: 9px 13px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .secondary { color: #f8f7f2; border-color: #656780; background: transparent; }
+  .primary, a.download { color: #161420; background: #cbb7ff; }
+  a.download { display: inline-block; margin-top: 10px; }
+  #status { min-height: 1.5em; margin-top: 12px; }
+  progress { width: 100%; margin-top: 12px; accent-color: #cbb7ff; }
+  video { width: 100%; display: block; margin-top: 15px; border-radius: 9px; }
+  footer { color: #c4c2d1; margin-top: 24px; max-width: 66ch; }
+  footer h2 { color: #f9f7f2; margin: 0 0 8px; font-size: 1.2rem; }
+  footer ol { padding-inline-start: 1.4em; }
+  footer li + li { margin-top: 8px; }
+  :focus-visible { outline: 3px solid #cbb7ff; outline-offset: 3px; }
+  @media (max-width: 650px) {
+    main { margin-block: 25px; }
+    .workspace { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 19px; }
+    .panel { padding: 16px; }
+    .preview-panel { display: grid; justify-items: center; }
+    .preview { width: min(100%, 235px); }
+    input[type=file] { min-height: 48px; }
+    .actions > * { flex: 1 1 auto; text-align: center; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sticker con audio</h1>
+    <p>Editá y compartí clips de hasta 20 segundos desde tu celular.</p>
+  </header>
+  <div class="workspace">
+    <section class="panel preview-panel" aria-label="Vista previa">
+      <div class="preview">
+        <canvas id="canvas" width="512" height="512" aria-label="Vista previa del recorte"></canvas>
+        <span id="placeholder">Tu video aparecerá acá</span>
+      </div>
+      <video id="source" preload="auto" muted playsinline hidden></video>
+    </section>
+    <section class="panel" aria-label="Edición">
+      <div class="field">
+        <label for="videoFile">Video</label>
+        <input id="videoFile" type="file" accept="video/*,.mp4,.mov,.webm,.m4v">
+        <p class="hint" id="videoInfo">Elegí un archivo, por ejemplo MP4.</p>
+      </div>
+      <div class="field">
+        <label for="audio">Reemplazar audio (opcional)</label>
+        <input id="audio" type="file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.wav">
+        <p class="hint" id="audioInfo">Conservá el audio del video o elegí otro archivo.</p>
+      </div>
+      <div class="times">
+        <div class="field"><label for="start">Inicio del video (s)</label><input id="start" type="number" inputmode="decimal" min="0" step="any" value="0"></div>
+        <div class="field"><label for="length">Duración (s)</label><input id="length" type="number" inputmode="decimal" min="0.1" max="20" step="any" value="20"></div>
+      </div>
+      <div class="field" id="audioStartField" hidden><label for="audioStart">Inicio del audio nuevo (s)</label><input id="audioStart" type="number" inputmode="decimal" min="0" step="any" value="0"></div>
+      <div class="times">
+        <div class="field">
+          <label for="fit">Encuadre</label>
+          <select id="fit"><option value="contain">Mostrar todo</option><option value="cover">Llenar el cuadrado</option></select>
+        </div>
+        <div class="field">
+          <label for="rotation">Giro</label>
+          <select id="rotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+        </div>
+      </div>
+      <div class="times">
+        <div class="field"><label for="zoom">Zoom <output id="zoomValue">100 %</output></label><input id="zoom" type="range" min="100" max="250" value="100"></div>
+        <div class="field"><label for="volume">Volumen <output id="volumeValue">100 %</output></label><input id="volume" type="range" min="0" max="100" value="100"></div>
+      </div>
+      <label for="caption">Texto sobre el video (opcional)</label>
+      <input id="caption" type="text" maxlength="70" placeholder="Escribí una frase">
+      <div class="actions">
+        <button class="secondary" id="listen" type="button" disabled>Ver recorte</button>
+        <button class="primary" id="export" type="button" disabled>Crear MP4</button>
+      </div>
+      <progress id="progress" max="1" value="0" aria-label="Exportando video" hidden></progress>
+      <p id="status" role="status"></p>
+      <video id="result" controls playsinline hidden aria-label="Video exportado"></video>
+      <div id="resultActions" class="actions" hidden>
+        <button id="share" class="primary" type="button" hidden>Compartir video</button>
+        <a id="download" class="download">Guardar MP4</a>
+      </div>
+    </section>
+  </div>
+  <footer class="panel">
+    <h2>Enviar como sticker con sonido desde Android</h2>
+    <p>Si tu cuenta todavía no tiene esa opción, podés probar la extensión en WhatsApp Web. El editor de esta página prepara el MP4 en tu dispositivo.</p>
+    <a class="download" href="./sticker-android.zip" download>Descargar extensión para Android</a>
+    <ol>
+      <li>Extraé el ZIP y abrí Microsoft Edge Canary.</li>
+      <li>En Configuración, abrí <strong>Acerca de Microsoft Edge</strong> y tocá cinco veces el número de versión. En <strong>Opciones de desarrollador</strong>, elegí <strong>Extension install by crx</strong> y seleccioná el archivo extraído.</li>
+      <li>Abrí WhatsApp Web en modo escritorio desde Edge Canary. En el panel de la extensión, cargá el video y probá enviarlo a tu propio chat.</li>
+    </ol>
+    <p>La extensión permite preparar hasta 20 segundos de audio y animación. El envío desde Android y la duración en el chat quedan por comprobar.</p>
+  </footer>
+</main>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const canvas = byId('canvas');
+  const drawing = canvas.getContext('2d');
+  const videoInput = byId('videoFile');
+  const player = byId('source');
+  const audioInput = byId('audio');
+  const startInput = byId('start');
+  const audioStartInput = byId('audioStart');
+  const lengthInput = byId('length');
+  const fit = byId('fit');
+  const rotation = byId('rotation');
+  const zoom = byId('zoom');
+  const volume = byId('volume');
+  const caption = byId('caption');
+  const listen = byId('listen');
+  const exportButton = byId('export');
+  const progress = byId('progress');
+  const status = byId('status');
+  const result = byId('result');
+  const download = byId('download');
+  const share = byId('share');
+  const resultActions = byId('resultActions');
+  const editInputs = [startInput, audioStartInput, lengthInput, fit, rotation, zoom, volume, caption];
+  const inputs = [videoInput, audioInput, ...editInputs];
+  const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
+  let videoUrl;
+  let originalAudio;
+  let replacementAudio;
+  let context;
+  let preview;
+  let outputUrl;
+  let outputFile;
+  let busy = false;
+  let videoJob = 0;
+  let audioJob = 0;
+
+  function draw() {
+    const size = canvas.width;
+    drawing.fillStyle = '#242532';
+    drawing.fillRect(0, 0, size, size);
+    if (player.readyState < 2) return;
+    const width = player.videoWidth;
+    const height = player.videoHeight;
+    const scale = size / (fit.value === 'cover' ? Math.min(width, height) : Math.max(width, height)) * zoom.valueAsNumber / 100;
+    drawing.save();
+    drawing.translate(size / 2, size / 2);
+    drawing.rotate(Number(rotation.value) * Math.PI / 180);
+    drawing.drawImage(player, -width * scale / 2, -height * scale / 2, width * scale, height * scale);
+    drawing.restore();
+    const text = caption.value.trim();
+    if (text) {
+      drawing.save();
+      drawing.font = 'bold 34px system-ui, sans-serif';
+      drawing.textAlign = 'center';
+      drawing.textBaseline = 'bottom';
+      drawing.lineJoin = 'round';
+      drawing.lineWidth = 7;
+      drawing.strokeStyle = '#161420';
+      drawing.fillStyle = '#fff';
+      drawing.strokeText(text, size / 2, size - 27, size - 48);
+      drawing.fillText(text, size / 2, size - 27, size - 48);
+      drawing.restore();
+    }
+  }
+
+  function selection() {
+    const videoStart = startInput.valueAsNumber;
+    const requested = lengthInput.valueAsNumber;
+    const useReplacement = Boolean(audioInput.files[0]);
+    const audio = useReplacement ? replacementAudio : originalAudio;
+    const audioStart = useReplacement ? audioStartInput.valueAsNumber : videoStart;
+    if (!audio || !Number.isFinite(player.duration) || !startInput.validity.valid || !lengthInput.validity.valid ||
+        (useReplacement && !audioStartInput.validity.valid) || !Number.isFinite(videoStart) ||
+        !Number.isFinite(audioStart) || !Number.isFinite(requested) || videoStart >= player.duration ||
+        (useReplacement && audioStart >= audio.duration)) return null;
+    const available = useReplacement ? Math.min(player.duration - videoStart, audio.duration - audioStart)
+      : player.duration - videoStart;
+    return { videoStart, audio, audioStart, length: Math.min(requested, available) };
+  }
+
+  function refresh() {
+    const clip = selection();
+    listen.disabled = busy || !clip;
+    exportButton.disabled = busy || !clip;
+    if (!busy && !outputUrl) {
+      status.textContent = (originalAudio || replacementAudio) && Number.isFinite(player.duration) && !clip
+        ? 'Revisá los puntos de inicio y elegí una duración entre 0,1 y 20 s.'
+        : clip ? 'Duración del recorte: ' + number.format(clip.length) + ' s.' : '';
+    }
+  }
+
+  function stopPreview() {
+    if (!preview) return;
+    clearInterval(preview.timer);
+    preview.source?.stop();
+    preview.source?.disconnect();
+    preview.gain?.disconnect();
+    preview = undefined;
+    player.pause();
+    listen.textContent = 'Ver recorte';
+  }
+
+  function clearOutput() {
+    if (!outputUrl) return;
+    result.pause();
+    result.removeAttribute('src');
+    result.load();
+    URL.revokeObjectURL(outputUrl);
+    outputUrl = undefined;
+    download.removeAttribute('href');
+    outputFile = undefined;
+    result.hidden = resultActions.hidden = share.hidden = true;
+  }
+
+  function audioContext() {
+    context ??= new AudioContext();
+    return context;
+  }
+
+  function seekVideo(seconds) {
+    if (!player.seeking && Math.abs(player.currentTime - seconds) <= 0.001) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const events = new AbortController();
+      const timeout = setTimeout(() => {
+        events.abort();
+        reject(new Error('No se pudo posicionar el video'));
+      }, 5000);
+      player.addEventListener('seeked', () => {
+        clearTimeout(timeout);
+        events.abort();
+        resolve();
+      }, { signal: events.signal });
+      player.currentTime = seconds;
+    });
+  }
+
+  videoInput.addEventListener('change', async () => {
+    const job = ++videoJob;
+    const file = videoInput.files[0];
+    const info = byId('videoInfo');
+    stopPreview();
+    originalAudio = undefined;
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = undefined;
+    startInput.value = '0';
+    byId('placeholder').hidden = false;
+    clearOutput();
+    draw();
+    refresh();
+    info.textContent = file ? 'Abriendo video…' : 'Elegí un archivo, por ejemplo MP4.';
+    if (!audioInput.files[0]) byId('audioInfo').textContent = file ? 'Leyendo el audio original…'
+      : 'Conservá el audio del video o elegí otro archivo.';
+    if (!file) return;
+    videoUrl = URL.createObjectURL(file);
+    player.src = videoUrl;
+    try {
+      const decoded = await audioContext().decodeAudioData(await file.arrayBuffer());
+      if (job !== videoJob) return;
+      originalAudio = decoded;
+      if (!audioInput.files[0]) byId('audioInfo').textContent = 'Se usará el audio original.';
+      refresh();
+    } catch {
+      if (job === videoJob && !audioInput.files[0]) byId('audioInfo').textContent =
+        'No se pudo leer el audio original. Podés agregar un archivo MP3 o WAV.';
+    }
+  });
+
+  player.addEventListener('loadeddata', () => {
+    if (!videoUrl) return;
+    byId('placeholder').hidden = true;
+    byId('videoInfo').textContent = 'Video original: ' + number.format(player.duration) + ' s.';
+    draw();
+    refresh();
+  });
+  player.addEventListener('seeked', draw);
+  player.addEventListener('error', () => {
+    if (videoUrl) byId('videoInfo').textContent = 'No se pudo abrir el video. Probá con un MP4.';
+  });
+
+  audioInput.addEventListener('change', async () => {
+    const job = ++audioJob;
+    const file = audioInput.files[0];
+    const info = byId('audioInfo');
+    stopPreview();
+    clearOutput();
+    replacementAudio = undefined;
+    audioStartInput.value = '0';
+    byId('audioStartField').hidden = !file;
+    refresh();
+    info.textContent = file ? 'Cargando audio…' : originalAudio ? 'Se usará el audio original.'
+      : 'Conservá el audio del video o elegí otro archivo.';
+    if (!file) return;
+    try {
+      const decoded = await audioContext().decodeAudioData(await file.arrayBuffer());
+      if (job !== audioJob) return;
+      replacementAudio = decoded;
+      info.textContent = 'Audio nuevo: ' + number.format(decoded.duration) + ' s.';
+      refresh();
+    } catch {
+      if (job === audioJob) info.textContent = 'No se pudo abrir el audio. Probá con MP3 o WAV.';
+    }
+  });
+
+  for (const input of editInputs) {
+    input.addEventListener('input', () => {
+      stopPreview();
+      clearOutput();
+      byId('zoomValue').value = zoom.value + ' %';
+      byId('volumeValue').value = volume.value + ' %';
+      if (input === startInput && Number.isFinite(player.duration)) {
+        const start = startInput.valueAsNumber;
+        if (start >= 0 && start < player.duration) player.currentTime = start;
+      }
+      draw();
+      refresh();
+    });
+  }
+
+  listen.addEventListener('click', async () => {
+    if (preview) return stopPreview();
+    const clip = selection();
+    if (!clip) return;
+    const playing = {};
+    preview = playing;
+    listen.textContent = 'Detener vista previa';
+    try {
+      const ctx = audioContext();
+      await ctx.resume();
+      if (preview !== playing) return;
+      result.pause();
+      await seekVideo(clip.videoStart);
+      if (preview !== playing) return;
+      await player.play();
+      if (preview !== playing) return;
+      const began = ctx.currentTime;
+      if (clip.audioStart < clip.audio.duration) {
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        source.buffer = clip.audio;
+        gain.gain.value = volume.valueAsNumber / 100;
+        source.connect(gain).connect(ctx.destination);
+        source.start(began, clip.audioStart, clip.length);
+        playing.source = source;
+        playing.gain = gain;
+      }
+      playing.timer = setInterval(() => {
+        draw();
+        if (ctx.currentTime - began >= clip.length) {
+          stopPreview();
+          player.currentTime = clip.videoStart;
+        }
+      }, 1000 / 24);
+    } catch {
+      if (preview === playing) {
+        stopPreview();
+        status.textContent = 'No se pudo reproducir el recorte.';
+      }
+    }
+  });
+  result.addEventListener('play', stopPreview);
+  share.addEventListener('click', async () => {
+    if (!outputFile) return;
+    try {
+      await navigator.share({ files: [outputFile] });
+    } catch (error) {
+      if (error.name !== 'AbortError') status.textContent = 'No se pudo abrir el menú. Guardá el MP4 y adjuntalo desde WhatsApp.';
+    }
+  });
+
+  exportButton.addEventListener('click', async () => {
+    const clip = selection();
+    if (busy || !clip) return;
+    const formats = ['video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4'];
+    const mimeType = formats.find((format) => window.MediaRecorder?.isTypeSupported(format));
+    if (!mimeType || !canvas.captureStream) {
+      status.textContent = 'Este navegador no puede crear el MP4. Probá en Safari en iPhone o Chrome en Android, con el navegador actualizado.';
+      return;
+    }
+    stopPreview();
+    clearOutput();
+    busy = true;
+    inputs.forEach((input) => { input.disabled = true; });
+    refresh();
+    status.textContent = 'Creando el video. Mantené esta pestaña abierta.';
+    progress.value = 0;
+    progress.hidden = false;
+    let timer;
+    let stream;
+    let source;
+    let gain;
+    let recorder;
+    let failed = false;
+    try {
+      const ctx = audioContext();
+      await ctx.resume();
+      const destination = ctx.createMediaStreamDestination();
+      source = ctx.createBufferSource();
+      source.buffer = clip.audio;
+      gain = ctx.createGain();
+      gain.gain.value = volume.valueAsNumber / 100;
+      source.connect(gain).connect(destination);
+      await seekVideo(clip.videoStart);
+      draw();
+      stream = canvas.captureStream(24);
+      stream.addTrack(destination.stream.getAudioTracks()[0]);
+      const chunks = [];
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1000000, audioBitsPerSecond: 128000 });
+      const recorded = new Promise((resolve, reject) => {
+        recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+        recorder.onstop = () => resolve(new Blob(chunks, { type: 'video/mp4' }));
+        recorder.onerror = () => reject(new Error('Error al codificar el MP4'));
+      });
+      await player.play();
+      recorder.start();
+      draw();
+      const began = ctx.currentTime;
+      timer = setInterval(() => {
+        draw();
+        const elapsed = ctx.currentTime - began;
+        progress.value = Math.min(1, elapsed / clip.length);
+        if (elapsed >= clip.length && recorder.state === 'recording') recorder.stop();
+      }, 1000 / 24);
+      if (clip.audioStart < clip.audio.duration) source.start(began, clip.audioStart, clip.length);
+      // Keep the full video segment if its original audio track ends early.
+      const video = await recorded;
+      if (!video.size) throw new Error('El video quedó vacío');
+      outputUrl = URL.createObjectURL(video);
+      result.src = download.href = outputUrl;
+      download.download = (videoInput.files[0].name.replace(/\.[^.]+$/, '') || 'sticker-con-audio') + '-sticker.mp4';
+      outputFile = new File([video], download.download, { type: 'video/mp4' });
+      share.hidden = !navigator.share || navigator.canShare?.({ files: [outputFile] }) !== true;
+      result.hidden = resultActions.hidden = false;
+      status.textContent = 'MP4 listo para descargar.';
+    } catch {
+      failed = true;
+    } finally {
+      clearInterval(timer);
+      player.pause();
+      player.currentTime = clip.videoStart;
+      if (recorder?.state === 'recording') recorder.stop();
+      source?.disconnect();
+      gain?.disconnect();
+      stream?.getTracks().forEach((track) => track.stop());
+      busy = false;
+      progress.hidden = true;
+      inputs.forEach((input) => { input.disabled = false; });
+      refresh();
+      if (failed) status.textContent = 'No se pudo crear el MP4. Volvé a intentar con la pestaña visible.';
+    }
+  });
+  draw();
+</script>
+</body>
+</html>
